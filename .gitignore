@@ -1,0 +1,24 @@
+# Secrets & local config
+.env
+*.env.local
+.streamlit/secrets.toml
+
+# Knowledge base artifacts
+data/chroma/
+data/cv/*.pdf
+data/cv/*.docx
+!data/cv/.gitkeep
+client_secret_502948866476-gj4avk4sccdo20djfnq6de8cqc9prd38.apps.googleusercontent.com.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
