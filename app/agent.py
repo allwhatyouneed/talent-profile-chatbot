@@ -18,6 +18,7 @@ import anthropic
 
 from .config import Settings, get_settings
 from .prompts import build_system_prompt
+from .retriever import context_for_history
 from .tools import execute_tool, tool_specs
 
 MAX_TOOL_ROUNDS = 6
@@ -52,7 +53,7 @@ def _run_anthropic(history: list[dict], s: Settings) -> Iterator[dict]:
         return
 
     client = _client(s.anthropic_api_key)
-    system = build_system_prompt(s)
+    system = build_system_prompt(s, context_for_history(history, s))
     tools = tool_specs(s)
     messages = list(history)
 

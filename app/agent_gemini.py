@@ -13,6 +13,7 @@ from google import genai
 from google.genai import types
 from .config import Settings, get_settings
 from .prompts import build_system_prompt
+from .retriever import context_for_history
 from .tools import execute_tool, tool_specs
 
 MAX_TOOL_ROUNDS = 6
@@ -79,7 +80,7 @@ def run_agent_gemini(history: list[dict], s: Settings | None = None) -> Iterator
 
     client = _client(s.gemini_api_key)
     config = types.GenerateContentConfig(
-        system_instruction=build_system_prompt(s),
+        system_instruction=build_system_prompt(s, context_for_history(history, s)),
         tools=_gemini_tools(s),
         # Disable auto-execution — we run tools ourselves to emit progress events.
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),

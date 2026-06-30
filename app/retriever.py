@@ -37,6 +37,21 @@ def search(query: str, s: Settings | None = None, top_k: int | None = None) -> l
     return passages
 
 
+def context_for_history(history: list[dict], s: Settings | None = None) -> str:
+    """Retrieve profile context for the latest user message in a conversation.
+
+    Returns formatted passages to inject into the system prompt (always-on RAG),
+    or "" if there is no user message to ground.
+    """
+    s = s or get_settings()
+    last_user = next(
+        (m.get("content", "") for m in reversed(history) if m.get("role") == "user"), ""
+    )
+    if not last_user.strip():
+        return ""
+    return format_passages(search(last_user, s))
+
+
 def format_passages(passages: list[Passage]) -> str:
     """Render retrieved context for the LLM tool result."""
     if not passages:
