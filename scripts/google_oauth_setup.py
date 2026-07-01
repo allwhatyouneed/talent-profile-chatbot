@@ -1,18 +1,3 @@
-"""One-time helper: obtain a Google Calendar OAuth refresh token.
-
-Prerequisites (Google Cloud Console):
-  1. Create / select a project, enable the "Google Calendar API".
-  2. Configure the OAuth consent screen (External; add yourself as a Test user).
-  3. Create an OAuth client ID of type "Desktop app".
-  4. Download the client JSON, or just copy its client_id / client_secret.
-
-Then run:
-    pip install google-auth-oauthlib
-    GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... python scripts/google_oauth_setup.py
-
-A browser window opens for you to grant access. The script prints a refresh token —
-paste it into your .env as GOOGLE_REFRESH_TOKEN.
-"""
 from __future__ import annotations
 
 import os

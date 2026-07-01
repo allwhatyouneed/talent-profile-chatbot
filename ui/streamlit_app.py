@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from collections.abc import Iterator
 
 import streamlit as st
@@ -48,10 +49,10 @@ st.set_page_config(page_title=f"{OWNER_NAME} · AI Profile", page_icon="💬", l
 
 
 # --- Event sources ---------------------------------------------------------
-def _events_inprocess(history: list[dict]) -> Iterator[dict]:
+def _events_inprocess(history: list[dict], client_id: str) -> Iterator[dict]:
     from app.agent import run_agent
 
-    yield from run_agent(history)
+    yield from run_agent(history, client_id=client_id)
 
 
 def _events_backend(history: list[dict]) -> Iterator[dict]:
@@ -73,9 +74,9 @@ _TOOL_LABELS = {
 }
 
 
-def stream_reply(history: list[dict]) -> Iterator[str]:
+def stream_reply(history: list[dict], client_id: str) -> Iterator[str]:
     """Yield assistant text deltas (and inline tool-status notes) as they arrive."""
-    source = _events_backend(history) if BACKEND_URL else _events_inprocess(history)
+    source = _events_backend(history) if BACKEND_URL else _events_inprocess(history, client_id)
     for event in source:
         etype = event.get("type")
         if etype == "text":
@@ -154,6 +155,8 @@ warm_index()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "client_id" not in st.session_state:
+    st.session_state.client_id = uuid.uuid4().hex  # scopes per-session rate limits
 
 if not st.session_state.messages:
     st.info(
@@ -174,7 +177,9 @@ if prompt := st.chat_input("Ask about the profile, or ask to book a meeting…")
 
     with st.chat_message("assistant"):
         try:
-            full = st.write_stream(stream_reply(st.session_state.messages))
+            full = st.write_stream(
+                stream_reply(st.session_state.messages, st.session_state.client_id)
+            )
         except Exception as exc:
             full = f"⚠️ Could not reach the assistant: {exc}"
             st.error(full)

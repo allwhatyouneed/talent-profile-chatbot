@@ -109,6 +109,63 @@ def _label(start: datetime, end: datetime) -> str:
     return f"{start:%a %-d %b}, {start:%H:%M}–{end:%H:%M} {tzname}".strip()
 
 
+def is_slot_available(start_iso: str, s: Settings | None = None) -> tuple[bool, str]:
+    """Validate that `start_iso` is a genuine, open booking slot.
+
+    Guards against a caller/model inventing arbitrary times: the slot must be in the
+    future, within the lookahead window, on a weekday, inside working hours, aligned
+    to the duration grid, and currently free. Returns (ok, human_reason).
+    """
+    s = s or get_settings()
+    tz = ZoneInfo(s.owner_timezone)
+    try:
+        start = datetime.fromisoformat(start_iso)
+    except ValueError:
+        return False, "I couldn't read that time"
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=tz)
+    start = start.astimezone(tz)
+    now = datetime.now(tz)
+    duration = timedelta(minutes=s.booking_duration_minutes)
+    end = start + duration
+
+    if start < now + timedelta(minutes=5):
+        return False, "it's in the past"
+    if start > now + timedelta(days=s.booking_lookahead_days):
+        return False, "it's beyond the booking window"
+    if start.weekday() >= 5:
+        return False, "meetings are weekdays only"
+
+    work_start = start.replace(
+        hour=s.booking_workday_start_hour, minute=0, second=0, microsecond=0
+    )
+    work_end = start.replace(hour=s.booking_workday_end_hour, minute=0, second=0, microsecond=0)
+    if start < work_start or end > work_end:
+        return False, "it's outside working hours"
+
+    offset_min = (start - work_start).total_seconds() / 60
+    if offset_min % s.booking_duration_minutes != 0:
+        return False, "please pick one of the offered slots"
+
+    busy = (
+        _service(s)
+        .freebusy()
+        .query(
+            body={
+                "timeMin": start.isoformat(),
+                "timeMax": end.isoformat(),
+                "timeZone": s.owner_timezone,
+                "items": [{"id": s.google_calendar_id}],
+            }
+        )
+        .execute()["calendars"][s.google_calendar_id]
+        .get("busy", [])
+    )
+    if busy:
+        return False, "that slot was just taken"
+    return True, ""
+
+
 def book_meeting(
     *,
     start_iso: str,
@@ -153,7 +210,9 @@ def book_meeting(
         .insert(
             calendarId=s.google_calendar_id,
             body=event_body,
-            sendUpdates="all",
+            # "all" emails the recruiter the invite; "none" creates the event silently
+            # so nothing leaves your account until you confirm (set BOOKING_SEND_INVITES=false).
+            sendUpdates="all" if s.booking_send_invites else "none",
             conferenceDataVersion=1,
         )
         .execute()

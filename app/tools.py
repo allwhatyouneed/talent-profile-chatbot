@@ -8,10 +8,16 @@ Three tools:
 from __future__ import annotations
 
 import json
+import logging
+import re
 
 from . import google_calendar as gcal
+from . import ratelimit
 from .config import Settings, get_settings
 from .retriever import format_passages, search
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+logger = logging.getLogger("talent_bot")
 
 SEARCH_PROFILE = {
     "name": "search_profile",
@@ -85,7 +91,9 @@ def tool_specs(s: Settings | None = None) -> list[dict]:
     return specs
 
 
-def execute_tool(name: str, payload: dict, s: Settings | None = None) -> str:
+def execute_tool(
+    name: str, payload: dict, s: Settings | None = None, client_id: str = "anon"
+) -> str:
     """Run a tool and return a string result for the model. Never raises."""
     s = s or get_settings()
     try:
@@ -104,16 +112,40 @@ def execute_tool(name: str, payload: dict, s: Settings | None = None) -> str:
         if name == "book_meeting":
             if not s.calendar_configured:
                 return "Calendar booking is not available right now."
+
+            # 1. Validate the recruiter's email.
+            email = str(payload.get("recruiter_email", "")).strip()
+            if not _EMAIL_RE.match(email):
+                return "That email address doesn't look valid — please ask for a valid one before booking."
+
+            # 2. Enforce the daily booking quota (abuse / calendar-spam protection).
+            if not ratelimit.booking_allowed(client_id, s):
+                return (
+                    "The meeting-booking limit has been reached for now. Please email "
+                    f"{s.owner_email} directly to arrange a time."
+                )
+
+            # 3. Re-validate the slot against the live calendar (no invented times).
+            ok, reason = gcal.is_slot_available(payload["start_iso"], s)
+            if not ok:
+                return (
+                    f"That time can't be booked ({reason}). Call get_availability and choose "
+                    "one of the open slots it returns."
+                )
+
+            # 4. Book it, then consume one booking from the quota.
             result = gcal.book_meeting(
                 start_iso=payload["start_iso"],
-                recruiter_name=payload["recruiter_name"],
-                recruiter_email=payload["recruiter_email"],
+                recruiter_name=str(payload.get("recruiter_name", "")).strip(),
+                recruiter_email=email,
                 summary=None,
                 notes=payload.get("topic"),
                 s=s,
             )
+            ratelimit.record_booking(client_id)
             return json.dumps({"booked": True, **result}, ensure_ascii=False)
 
         return f"Unknown tool: {name}"
-    except Exception as exc:  # surfaced back to the model so it can recover gracefully
-        return f"The tool '{name}' failed: {exc}"
+    except Exception:  # log details server-side; return a non-leaky message to the model
+        logger.exception("Tool '%s' failed", name)
+        return f"The '{name}' tool encountered an error. Please try again or contact {s.owner_email}."

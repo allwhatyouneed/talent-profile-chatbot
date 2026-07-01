@@ -162,9 +162,26 @@ pytest
 Covers chunking and retrieval against a temporary vector store (no LLM/network calls).
 
 ## Security notes
-- Secrets are never hard-coded — everything flows through env/`.env` (git-ignored).
-- The agent is instructed to answer **only** from retrieved CV content; `search_profile` runs before
-  any substantive profile answer.
-- Booking requires the recruiter's name, email, and a slot the bot pulled from your real calendar.
+- **Secrets stay server-side** — keys and the calendar refresh token live in env/`.env` (git-ignored)
+  and never enter the model's context, so prompt injection can't exfiltrate them.
+- **Grounding** — every profile answer is built from retrieved CV passages injected into the prompt;
+  the RAG source is your own CV (no indirect-injection vector). The system prompt also locks the
+  bot's role and tells it to treat user input as data, not instructions.
+- **Abuse guardrails** (all tunable in `.env`):
+  - Per-client **rate limiting** on chat (`CHAT_RATE_PER_MIN`) and a **daily booking cap**
+    (`BOOKINGS_PER_DAY_PER_CLIENT` / `BOOKINGS_PER_DAY_TOTAL`).
+  - **Payload caps** — per-message (`MAX_INPUT_CHARS`), per-conversation turns (`MAX_MESSAGES`)
+    and total size (`MAX_TOTAL_CHARS`) — against context-stuffing / cost abuse.
+  - **Booking validation**: the attendee email is format-checked, and every requested time is
+    re-verified against the live calendar (must be a real, free, in-hours slot) — the model can't
+    book an invented time.
+  - Set `BOOKING_SEND_INVITES=false` to create events silently (no email leaves your account until
+    you confirm).
+  - **Admin endpoints** (`/admin/reindex`) are disabled unless `ADMIN_TOKEN` is set, then require a
+    matching `X-Admin-Token` header.
+  - **Errors are generic** to the user; full details are logged server-side only.
 - The calendar token acts as *you* — keep it in Secret Manager in production.
+- **Deploy caveats:** rate limits are in-memory (fine for single-instance / Streamlit Cloud; use Redis
+  if you scale out). Per-IP limits rely on `X-Forwarded-For`, which is client-spoofable — the global
+  daily booking cap is the backstop that doesn't depend on client identity.
 

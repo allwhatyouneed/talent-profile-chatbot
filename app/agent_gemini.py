@@ -1,11 +1,8 @@
 """Gemini implementation of the agent loop.
-Yields the same event dicts as the Anthropic agent (text / tool_use / tool_result /
-done / error), so the API and UI are provider-agnostic. The only things that differ
-from the Claude path are the SDK calls and the tool/function wire format — the tool
-*execution* (app.tools.execute_tool), RAG, and calendar code are shared, unchanged.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from functools import lru_cache
 
@@ -17,6 +14,7 @@ from .retriever import context_for_history
 from .tools import execute_tool, tool_specs
 
 MAX_TOOL_ROUNDS = 6
+logger = logging.getLogger("talent_bot")
 
 _TYPE_MAP = {
     "string": types.Type.STRING,
@@ -72,7 +70,9 @@ def _history_to_contents(history: list[dict]) -> list[types.Content]:
     return contents
 
 
-def run_agent_gemini(history: list[dict], s: Settings | None = None) -> Iterator[dict]:
+def run_agent_gemini(
+    history: list[dict], s: Settings | None = None, client_id: str = "anon"
+) -> Iterator[dict]:
     s = s or get_settings()
     if not s.gemini_api_key:
         yield {"type": "error", "message": "GEMINI_API_KEY is not set."}
@@ -124,7 +124,7 @@ def run_agent_gemini(history: list[dict], s: Settings | None = None) -> Iterator
             for fc in function_calls:
                 args = dict(fc.args or {})
                 yield {"type": "tool_use", "name": fc.name, "input": args}
-                result = execute_tool(fc.name, args, s)
+                result = execute_tool(fc.name, args, s, client_id)
                 yield {"type": "tool_result", "name": fc.name, "summary": result[:300]}
                 response_parts.append(
                     types.Part(
@@ -140,5 +140,9 @@ def run_agent_gemini(history: list[dict], s: Settings | None = None) -> Iterator
             "text": "\n\n_(I wasn't able to finish that — could you rephrase?)_",
         }
         yield {"type": "done"}
-    except Exception as exc:  # pragma: no cover - network/SDK errors
-        yield {"type": "error", "message": f"Gemini error: {exc}"}
+    except Exception:  # pragma: no cover - network/SDK errors
+        logger.exception("Gemini agent error")
+        yield {
+            "type": "error",
+            "message": "Sorry, something went wrong on my end. Please try again in a moment.",
+        }

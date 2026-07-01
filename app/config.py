@@ -56,6 +56,16 @@ class Settings(BaseSettings):
     booking_lookahead_days: int = 14
     enable_calendar: bool = True
 
+    # --- Abuse / safety guardrails ---
+    max_input_chars: int = 2000          # reject longer single user messages
+    max_messages: int = 40               # reject conversations with more turns than this
+    max_total_chars: int = 20000         # reject oversized conversation payloads
+    admin_token: str = ""                # required for /admin/*; blank => admin endpoints disabled
+    chat_rate_per_min: int = 15          # messages/min per client
+    bookings_per_day_per_client: int = 2 # rolling-24h cap per client
+    bookings_per_day_total: int = 10     # rolling-24h cap across everyone
+    booking_send_invites: bool = True    # False => create event but email nobody (sendUpdates=none)
+
     # --- API / UI ---
     backend_url: str = "http://localhost:8000"
     cors_origins: str = "*"
